@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:proteinvalue/controllers/db_controller.dart';
 import 'package:proteinvalue/models/food_item.dart';
+import 'package:proteinvalue/models/food_item_draft.dart';
 import 'package:proteinvalue/models/rankings.dart';
 import 'package:proteinvalue/utils/ranking_calculator.dart';
 import 'package:provider/provider.dart';
@@ -135,11 +136,11 @@ class _AppHomePageState extends State<AppHomePage> {
       ),
       floatingActionButton: _selectedIndex == 0
           ? FloatingActionButton(
-              onPressed: () => _showAddFoodDialog(context),
-              tooltip: 'Add Food',
+              onPressed: () => _showScanLabelDialog(),
+              tooltip: 'Scan Label',
               backgroundColor: Theme.of(context).colorScheme.inversePrimary,
               foregroundColor: Theme.of(context).colorScheme.primary,
-              child: const Icon(Icons.add),
+              child: const Icon(Icons.document_scanner),
             )
           : IconButton(
               icon: const Icon(Icons.info),
@@ -383,11 +384,23 @@ class _AppHomePageState extends State<AppHomePage> {
     );
   }
 
-  void _showAddFoodDialog(BuildContext context) {
+  Future<void> _showScanLabelDialog() async {
+    final draft = await showDialog<FoodItemDraft>(
+      context: context,
+      builder: (BuildContext context) {
+        return const LabelScanDialog();
+      },
+    );
+    if (!mounted || draft == null) return;
+    _showAddFoodDialog(context, initialDraft: draft);
+  }
+
+  void _showAddFoodDialog(BuildContext context, {FoodItemDraft? initialDraft}) {
     showDialog(
       context: context,
       builder: (BuildContext context) {
         return FoodDialog(
+          initialDraft: initialDraft,
           onSave: (item) async {
             await _controller.addFoodItem(item);
           },

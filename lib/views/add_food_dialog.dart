@@ -1,14 +1,17 @@
 import 'package:flutter/material.dart';
 import 'package:proteinvalue/models/food_item.dart';
+import 'package:proteinvalue/models/food_item_draft.dart';
 import 'package:proteinvalue/utils/nutrition_label_parser.dart';
 
 class FoodDialog extends StatefulWidget {
   final FoodItem? initialItem;
+  final FoodItemDraft? initialDraft;
   final Future<void> Function(FoodItem) onSave;
 
   const FoodDialog({
     super.key,
     this.initialItem,
+    this.initialDraft,
     required this.onSave,
   });
 
@@ -27,23 +30,23 @@ class _FoodDialogState extends State<FoodDialog> {
   void initState() {
     super.initState();
     _nameController = TextEditingController(
-        text: widget.initialItem != null ? widget.initialItem!.name : '');
+        text: widget.initialDraft?.name ?? widget.initialItem?.name ?? '');
     _priceController = TextEditingController(
-        text: widget.initialItem != null
-            ? widget.initialItem!.price.toString()
-            : '');
+        text: widget.initialDraft?.price ??
+            widget.initialItem?.price.toString() ??
+            '');
     _protein100gController = TextEditingController(
-        text: widget.initialItem != null
-            ? widget.initialItem!.protein100g.toString()
-            : '');
+        text: widget.initialDraft?.protein100g ??
+            widget.initialItem?.protein100g.toString() ??
+            '');
     _kcal100gController = TextEditingController(
-        text: widget.initialItem != null
-            ? widget.initialItem!.kcal100g.toString()
-            : '');
+        text: widget.initialDraft?.kcal100g ??
+            widget.initialItem?.kcal100g.toString() ??
+            '');
     _gramsController = TextEditingController(
-        text: widget.initialItem != null
-            ? widget.initialItem!.grams.toString()
-            : '');
+        text: widget.initialDraft?.grams ??
+            widget.initialItem?.grams.toString() ??
+            '');
   }
 
   @override
