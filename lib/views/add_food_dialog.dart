@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:proteinvalue/models/food_item.dart';
+import 'package:proteinvalue/utils/nutrition_label_parser.dart';
 
 class FoodDialog extends StatefulWidget {
   final FoodItem? initialItem;
@@ -108,10 +109,14 @@ class _FoodDialogState extends State<FoodDialog> {
 
   Future<void> _submit() async {
     final String name = _nameController.text.trim();
-    final double price = double.tryParse(_priceController.text) ?? 0;
-    final int protein100g = int.tryParse(_protein100gController.text) ?? 0;
-    final int kcal100g = int.tryParse(_kcal100gController.text) ?? 0;
-    final int grams = int.tryParse(_gramsController.text) ?? 0;
+    final double price =
+        NutritionLabelParser.parseEuDouble(_priceController.text) ?? 0;
+    final int protein100g =
+        NutritionLabelParser.parseEuInt(_protein100gController.text) ?? 0;
+    final int kcal100g =
+        NutritionLabelParser.parseEuInt(_kcal100gController.text) ?? 0;
+    final int grams =
+        NutritionLabelParser.parseEuInt(_gramsController.text) ?? 0;
 
     final FoodItem foodItem;
     try {
