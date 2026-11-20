@@ -146,6 +146,52 @@ Salt 0.06 g
     });
   });
 
+  group('NutritionLabelParser.parse() Bulgarian labels', () {
+    test('parses Bulgarian label with cyrillic rows and units', () {
+      const rawText = '''
+Енергийна стойност: 1050 кДж (250 ккал)
+Мазнини: 0,2 г
+от които наситени: 0,1 г
+Въглехидрати: 4,7 г
+от които захари: 4,1 г
+Белтъци: 11,0 г
+Сол: 0,1 г
+Нетно тегло: 500 г
+''';
+      final facts = NutritionLabelParser.parse(rawText);
+      expect(facts.kcal100g, equals(250.0));
+      expect(facts.protein100g, equals(11.0));
+      expect(facts.fat100g, equals(0.2));
+      expect(facts.saturates100g, equals(0.1));
+      expect(facts.carbohydrates100g, equals(4.7));
+      expect(facts.sugars100g, equals(4.1));
+      expect(facts.salt100g, equals(0.1));
+      expect(NutritionLabelParser.parseNetWeightGrams(rawText), equals(500));
+    });
+
+    test('parses Bulgarian protein synonyms', () {
+      expect(NutritionLabelParser.parse('Протеини: 12,5 г').protein100g,
+          equals(12.5));
+      expect(NutritionLabelParser.parse('Белтъчини 3,2 g').protein100g,
+          equals(3.2));
+      expect(NutritionLabelParser.parse('Белтъци 1,8 гр').protein100g,
+          equals(1.8));
+    });
+
+    test('converts cyrillic кДж to kcal and reads кг net weight', () {
+      const rawText = 'Енергийна стойност: 1050 кДж\nНетно тегло: 1,5 кг';
+      final facts = NutritionLabelParser.parse(rawText);
+      expect(facts.kcal100g, closeTo(250.96, 0.05));
+      expect(NutritionLabelParser.parseNetWeightGrams(rawText), equals(1500));
+    });
+
+    test('folds cyrillic lookalike glyphs inside latin words', () {
+      const rawText = 'Прotein 12.5 g';
+      final facts = NutritionLabelParser.parse(rawText);
+      expect(facts.protein100g, equals(12.5));
+    });
+  });
+
   group('NutritionLabelParser.parse() French labels', () {
     test('parses French fromage blanc label', () {
       const rawText = '''
