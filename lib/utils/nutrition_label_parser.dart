@@ -1,4 +1,5 @@
 import '../models/nutrition_facts.dart';
+import 'ocr_layout.dart';
 
 class NutritionLabelParser {
   static const double _kjPerKcal = 4.184;
@@ -115,6 +116,11 @@ class NutritionLabelParser {
       fat100g: _parseRow(lines, _fatPatterns),
     );
   }
+
+  /// Column-layout labels arrive as rows reconstructed from word boxes;
+  /// the per-100 g column filter reduces them to the flat shape [parse] reads.
+  static NutritionFacts parseRows(List<OcrRow> rows) =>
+      parse(OcrLayout.per100gText(rows));
 
   static int? parseNetWeightGrams(String rawText) {
     final lines = _normalisedLines(rawText);

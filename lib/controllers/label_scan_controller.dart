@@ -1,8 +1,26 @@
+import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:tesseract_ocr/ocr_engine_config.dart';
+import 'package:tesseract_ocr/src/io_helper.dart' as tessdata;
 import 'package:tesseract_ocr/tesseract_ocr.dart';
 import '../models/label_scan_result.dart';
 import '../utils/nutrition_label_parser.dart';
+import '../utils/ocr_layout.dart';
+
+/// What a recognizer hands back for one label photo.
+class LabelScanText {
+  final String rawText;
+
+  /// Words grouped into visual rows; empty when the engine only produced
+  /// plain text.
+  final List<OcrRow> rows;
+
+  const LabelScanText(this.rawText, {this.rows = const []});
+}
+
+abstract class LabelTextRecognizer {
+  Future<LabelScanText> recognize(String imagePath);
+}
 
 abstract class LabelImageSource {
   Future<String?> pickFromCamera();
@@ -31,31 +49,52 @@ class CameraGalleryImageSource implements LabelImageSource {
   }
 }
 
-abstract class LabelTextRecognizer {
-  Future<String> recognize(String imagePath);
-}
-
 /// Fully offline FOSS recognition (Apache-2.0 Tesseract, no Play Services).
 /// The bundled English and Bulgarian models cover Latin and Cyrillic, and the
 /// parser folds both scripts onto the same Latin row stems.
+///
+/// Recognition goes through the plugin's `extractHocr` channel method so the
+/// word boxes survive: column-based nutrition tables are only recoverable
+/// from geometry, and the plugin's Dart wrapper only exposes plain text.
+/// The channel contract is pinned by pubspec; plain text stays the fallback
+/// if the contract ever breaks.
 class TesseractLabelRecognizer implements LabelTextRecognizer {
+  static const MethodChannel _channel = MethodChannel('tesseract_ocr');
   static const String _language = 'bul+eng';
 
   const TesseractLabelRecognizer();
 
   @override
-  Future<String> recognize(String imagePath) {
-    return TesseractOcr.extractText(
-      imagePath,
-      config: const OCRConfig(
-        language: _language,
-        engine: OCREngine.tesseract,
-        options: {
-          TesseractConfig.preserveInterwordSpaces: '1',
-        },
-      ),
-    );
+  Future<LabelScanText> recognize(String imagePath) async {
+    try {
+      return await _recognizeWithLayout(imagePath);
+    } on Exception {
+      return LabelScanText(await _plainText(imagePath));
+    }
   }
+
+  Future<LabelScanText> _recognizeWithLayout(String imagePath) async {
+    final tessData = await tessdata.loadTessDataToAppDocuments(
+      TesseractOcr.TESS_DATA_CONFIG,
+      TesseractOcr.TESS_DATA_PATH,
+    );
+    final hocr = await _channel.invokeMethod<String>('extractHocr', {
+      'imagePath': imagePath,
+      'tessData': tessData,
+      'language': _language,
+      'engine': 'tesseract',
+    });
+    final rows = OcrLayout.groupRows(OcrLayout.parseHocrWords(hocr ?? ''));
+    return LabelScanText(OcrLayout.rowsToText(rows), rows: rows);
+  }
+
+  Future<String> _plainText(String imagePath) => TesseractOcr.extractText(
+        imagePath,
+        config: const OCRConfig(
+          language: _language,
+          engine: OCREngine.tesseract,
+        ),
+      );
 }
 
 class LabelScanController {
@@ -77,10 +116,13 @@ class LabelScanController {
   Future<LabelScanResult?> _scanLabel(Future<String?> imagePathFuture) async {
     final imagePath = await imagePathFuture;
     if (imagePath == null) return null;
-    final rawText = await recognizer.recognize(imagePath);
+    final scan = await recognizer.recognize(imagePath);
     return LabelScanResult(
-      facts: NutritionLabelParser.parse(rawText),
-      netWeightGrams: NutritionLabelParser.parseNetWeightGrams(rawText),
+      facts: scan.rows.isEmpty
+          ? NutritionLabelParser.parse(scan.rawText)
+          : NutritionLabelParser.parseRows(scan.rows),
+      netWeightGrams:
+          NutritionLabelParser.parseNetWeightGrams(scan.rawText),
     );
   }
 }
