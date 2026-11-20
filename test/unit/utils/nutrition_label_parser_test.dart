@@ -95,6 +95,57 @@ Salt 0.10 g 0.15 g
     });
   });
 
+  group('NutritionLabelParser.parse() OCR noise from bundled engine', () {
+    test('parses German label when OCR misreads ß as fS', () {
+      const rawText = '''
+Nahrwerte pro 100 g
+
+Brennwert: 259 kj / 61 kcal
+EiweifS: 11,0 g
+Kohlenhydrate: 4,7 g
+davon Zucker: 4,1 g
+Fett: 0,2 g
+Salz: 0,lg
+Nettogewicht: 500 g
+''';
+      final facts = NutritionLabelParser.parse(rawText);
+      expect(facts.kcal100g, equals(61.0));
+      expect(facts.protein100g, equals(11.0));
+      expect(facts.carbohydrates100g, equals(4.7));
+      expect(NutritionLabelParser.parseNetWeightGrams(rawText), equals(500));
+    });
+
+    test('parses German protein when OCR misreads ß as B', () {
+      const rawText = 'Energie 209 kcal\nEiweiB: 22,5 g';
+      final facts = NutritionLabelParser.parse(rawText);
+      expect(facts.protein100g, equals(22.5));
+    });
+
+    test('parses protein merged onto the energy line', () {
+      const rawText = 'Energy: 342 kcal (1430 kJ) Protein 12.5g';
+      final facts = NutritionLabelParser.parse(rawText);
+      expect(facts.kcal100g, equals(342.0));
+      expect(facts.protein100g, equals(12.5));
+    });
+
+    test('parses verbatim English scan output', () {
+      const rawText = '''
+Nutrition per 100 g
+
+Energy: 342 kcal (1430 k})
+Protein 12.5g
+Carbohydrate 3.2 g
+of which sugars 3.2 g
+Fat 0.1 g
+Salt 0.06 g
+''';
+      final facts = NutritionLabelParser.parse(rawText);
+      expect(facts.kcal100g, equals(342.0));
+      expect(facts.protein100g, equals(12.5));
+      expect(facts.sugars100g, equals(3.2));
+    });
+  });
+
   group('NutritionLabelParser.parse() French labels', () {
     test('parses French fromage blanc label', () {
       const rawText = '''
