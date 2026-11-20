@@ -18,10 +18,10 @@ class FakeTextRecognizer implements LabelTextRecognizer {
   final Map<String, String> textByPath;
 
   @override
-  Future<String> recognize(String imagePath) async {
+  Future<LabelScanText> recognize(String imagePath) async {
     final text = textByPath[imagePath];
     if (text == null) throw ArgumentError('No text for $imagePath');
-    return text;
+    return LabelScanText(text);
   }
 }
 

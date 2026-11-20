@@ -1,6 +1,12 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:proteinvalue/models/nutrition_facts.dart';
 import 'package:proteinvalue/utils/nutrition_label_parser.dart';
+import 'package:proteinvalue/utils/ocr_layout.dart';
+
+import 'column_label_hocr.dart';
+
+OcrWord word(String text, int left, int top) =>
+    OcrWord(text, left, top, left + text.length * 15, top + 30);
 
 void main() {
   group('NutritionLabelParser.parse() German labels', () {
@@ -492,6 +498,119 @@ Salz 0,1 g
     test('formats decimals with comma', () {
       expect(NutritionLabelParser.formatEuNumber(22.5), equals('22,5'));
       expect(NutritionLabelParser.formatEuNumber(0.09), equals('0,1'));
+    });
+  });
+
+  group('NutritionLabelParser.parse() column layouts from ocr rows', () {
+    test('reads the per-100g column of a two-column English grid', () {
+      final rows =
+          OcrLayout.groupRows(OcrLayout.parseHocrWords(enColumnHocr));
+
+      final facts = NutritionLabelParser.parseRows(rows);
+
+      // The printed 342 kcal come from the engine reading 1430 kJ.
+      expect(facts.kcal100g, closeTo(341.78, 0.01));
+      expect(facts.protein100g, equals(12.59));
+      expect(facts.carbohydrates100g, equals(3.29));
+      expect(facts.sugars100g, equals(3.29));
+      expect(facts.salt100g, equals(0.06));
+      expect(facts.fat100g, isNull);
+    });
+
+    test('reads the Bulgarian grid whose headers the engine dropped', () {
+      final rows =
+          OcrLayout.groupRows(OcrLayout.parseHocrWords(bgColumnHocr));
+
+      final facts = NutritionLabelParser.parseRows(rows);
+
+      expect(facts.kcal100g, closeTo(250.96, 0.01));
+      // The engine dropped the whole per-100g protein cell, so only the
+      // misread serving value survives; the flat text cannot tell them apart.
+      expect(facts.protein100g, equals(3.0));
+      expect(facts.fat100g, equals(11.0));
+      expect(facts.carbohydrates100g, equals(4.77));
+    });
+
+    test('net weight survives row reconstruction', () {
+      final rows =
+          OcrLayout.groupRows(OcrLayout.parseHocrWords(enColumnHocr));
+
+      expect(
+        NutritionLabelParser.parseNetWeightGrams(OcrLayout.rowsToText(rows)),
+        equals(500),
+      );
+    });
+
+    test('prefers the per-100g column over the serving column', () {
+      final rows = [
+        OcrRow([
+          word('per', 563, 108),
+          word('100', 653, 108),
+          word('g', 749, 108),
+          word('per', 793, 108),
+          word('30', 882, 108),
+          word('g', 958, 108),
+        ]),
+        OcrRow([
+          word('Protein', 84, 478),
+          word('12,5', 564, 478),
+          word('г', 650, 478),
+          word('3,8', 793, 478),
+          word('г', 856, 478),
+        ]),
+      ];
+
+      final facts = NutritionLabelParser.parseRows(rows);
+
+      expect(facts.protein100g, equals(12.5));
+    });
+
+    test('reads a merged header row without picking up 100 as a value', () {
+      final rows = [
+        OcrRow([
+          word('Белтъци', 84, 268),
+          word('на', 300, 268),
+          word('100', 380, 268),
+          word('г', 450, 268),
+          word('12,5', 564, 268),
+          word('г', 640, 268),
+          word('на', 793, 268),
+          word('30', 882, 268),
+          word('г', 958, 268),
+        ]),
+      ];
+
+      expect(NutritionLabelParser.parseRows(rows).protein100g, equals(12.5));
+    });
+
+    test('flat row labels keep their existing behaviour', () {
+      final rows = [
+        OcrRow([
+          word('Средни', 84, 108),
+          word('стойности', 269, 108),
+          word('за', 269 + 220, 108),
+          word('100', 564, 108),
+          word('г', 630, 108),
+        ]),
+        OcrRow([
+          word('Енергийна', 84, 266),
+          word('стойност:', 296, 266),
+          word('1050', 564, 266),
+          word('кДж', 666, 266),
+          word('(250', 563, 372),
+          word('ккал)', 657, 372),
+        ]),
+        OcrRow([
+          word('Белтъци:', 84, 898),
+          word('11,0', 564, 898),
+          word('г', 660, 898),
+        ]),
+      ];
+
+      final facts = NutritionLabelParser.parseRows(rows);
+
+      expect(facts.kcal100g, equals(250));
+      expect(facts.protein100g, equals(11.0));
     });
   });
 
