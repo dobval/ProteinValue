@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:proteinvalue/controllers/label_scan_controller.dart';
 import 'package:proteinvalue/models/food_item.dart';
+import 'package:proteinvalue/models/food_item_draft.dart';
 import 'package:proteinvalue/views/add_food_dialog.dart';
+import 'package:proteinvalue/views/label_scan_dialog.dart';
 
 class _SortBy {
   static const protein = _SortBy._('protein');
@@ -110,6 +113,59 @@ Widget dataRow() {
       ],
     ),
   );
+}
+
+class _FakeImageSource implements LabelImageSource {
+  String? cameraPath;
+  String? galleryPath;
+
+  @override
+  Future<String?> pickFromCamera() async => cameraPath;
+
+  @override
+  Future<String?> pickFromGallery() async => galleryPath;
+}
+
+class _FakeTextRecognizer implements LabelTextRecognizer {
+  _FakeTextRecognizer(this.textByPath);
+
+  final Map<String, String> textByPath;
+
+  @override
+  Future<String> recognize(String imagePath) async {
+    final text = textByPath[imagePath];
+    if (text == null) throw ArgumentError('No text for $imagePath');
+    return text;
+  }
+}
+
+class _ScanDialogProbe extends StatelessWidget {
+  final LabelScanDialog dialog;
+  final ValueChanged<FoodItemDraft?> onDraft;
+
+  const _ScanDialogProbe({required this.dialog, required this.onDraft});
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      home: Scaffold(
+        body: Builder(builder: (context) {
+          return Center(
+            child: ElevatedButton(
+              onPressed: () async {
+                final draft = await showDialog<FoodItemDraft>(
+                  context: context,
+                  builder: (context) => dialog,
+                );
+                onDraft(draft);
+              },
+              child: const Text('Open'),
+            ),
+          );
+        }),
+      ),
+    );
+  }
 }
 
 void main() {
@@ -575,6 +631,199 @@ void main() {
 
       expect(savedItem, isNotNull);
       expect(savedItem!.name, equals('Tofu Updated'));
+    });
+  });
+
+  group('label scan dialog tests', () {
+    const germanLabelText = '''
+Brennwert 259 kJ / 61 kcal
+Eiweiß 11,0 g
+Nettogewicht 500 g
+''';
+
+    testWidgets('shows scan options and manual fallback when opened',
+        (tester) async {
+      final controller = LabelScanController(
+        imageSource: _FakeImageSource(),
+        recognizer: _FakeTextRecognizer({}),
+      );
+
+      await tester.pumpWidget(_ScanDialogProbe(
+        dialog: LabelScanDialog(scanController: controller),
+        onDraft: (_) {},
+      ));
+
+      await tester.tap(find.text('Open'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Take Photo'), findsOneWidget);
+      expect(find.text('Choose Photo'), findsOneWidget);
+      expect(find.text('Enter Manually'), findsOneWidget);
+      expect(find.text('Cancel'), findsOneWidget);
+    });
+
+    testWidgets('pre-fills draft from scanned nutrition table and passes it on',
+        (tester) async {
+      final controller = LabelScanController(
+        imageSource: _FakeImageSource()..galleryPath = '/tmp/label.jpg',
+        recognizer: _FakeTextRecognizer({'/tmp/label.jpg': germanLabelText}),
+      );
+      FoodItemDraft? capturedDraft;
+
+      await tester.pumpWidget(_ScanDialogProbe(
+        dialog: LabelScanDialog(scanController: controller),
+        onDraft: (draft) => capturedDraft = draft,
+      ));
+
+      await tester.tap(find.text('Open'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Choose Photo'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Protein/100g: 11'), findsOneWidget);
+      expect(find.text('Kcal/100g: 61'), findsOneWidget);
+      expect(find.text('Grams: 500'), findsOneWidget);
+
+      await tester.tap(find.text('Continue'));
+      await tester.pumpAndSettle();
+
+      expect(capturedDraft, isNotNull);
+      expect(capturedDraft!.protein100g, equals('11'));
+      expect(capturedDraft!.kcal100g, equals('61'));
+      expect(capturedDraft!.grams, equals('500'));
+    });
+
+    testWidgets('pops empty draft when entering manually', (tester) async {
+      final controller = LabelScanController(
+        imageSource: _FakeImageSource(),
+        recognizer: _FakeTextRecognizer({}),
+      );
+      FoodItemDraft? capturedDraft;
+
+      await tester.pumpWidget(_ScanDialogProbe(
+        dialog: LabelScanDialog(scanController: controller),
+        onDraft: (draft) => capturedDraft = draft,
+      ));
+
+      await tester.tap(find.text('Open'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Enter Manually'));
+      await tester.pumpAndSettle();
+
+      expect(capturedDraft, isNotNull);
+      expect(capturedDraft!.protein100g, isNull);
+      expect(capturedDraft!.grams, isNull);
+    });
+
+    testWidgets('shows a snack and stays open when nothing is recognised',
+        (tester) async {
+      final controller = LabelScanController(
+        imageSource: _FakeImageSource()..galleryPath = '/tmp/label.jpg',
+        recognizer: _FakeTextRecognizer({'/tmp/label.jpg': 'Best before 2027'}),
+      );
+
+      await tester.pumpWidget(_ScanDialogProbe(
+        dialog: LabelScanDialog(scanController: controller),
+        onDraft: (_) {},
+      ));
+
+      await tester.tap(find.text('Open'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Choose Photo'));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text('No nutrition values recognised. Try again or enter manually.'),
+        findsOneWidget,
+      );
+      expect(find.text('Take Photo'), findsOneWidget);
+    });
+  });
+
+  group('food dialog scan prefill tests', () {
+    testWidgets('pre-fills fields from scanned draft and saves parsed item',
+        (tester) async {
+      FoodItem? savedItem;
+
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: Builder(builder: (context) {
+            return ElevatedButton(
+              onPressed: () {
+                showDialog(
+                  context: context,
+                  builder: (ctx) => FoodDialog(
+                    initialDraft: const FoodItemDraft(
+                      protein100g: '11,0',
+                      kcal100g: '61',
+                      grams: '500',
+                    ),
+                    onSave: (item) async => savedItem = item,
+                  ),
+                );
+              },
+              child: const Text('Open'),
+            );
+          }),
+        ),
+      ));
+
+      await tester.tap(find.text('Open'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('11,0'), findsOneWidget);
+      expect(find.text('61'), findsOneWidget);
+      expect(find.text('500'), findsOneWidget);
+
+      await tester.enterText(find.byType(TextField).first, 'Skyr Natur');
+      await tester.tap(find.text('Add'));
+      await tester.pumpAndSettle();
+
+      expect(savedItem, isNotNull);
+      expect(savedItem!.name, equals('Skyr Natur'));
+      expect(savedItem!.protein100g, equals(11));
+      expect(savedItem!.kcal100g, equals(61));
+      expect(savedItem!.grams, equals(500));
+      expect(savedItem!.price, equals(0.0));
+    });
+
+    testWidgets('accepts comma decimals in manual entry', (tester) async {
+      FoodItem? savedItem;
+
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: Builder(builder: (context) {
+            return ElevatedButton(
+              onPressed: () {
+                showDialog(
+                  context: context,
+                  builder: (ctx) => FoodDialog(
+                    onSave: (item) async => savedItem = item,
+                  ),
+                );
+              },
+              child: const Text('Open'),
+            );
+          }),
+        ),
+      ));
+
+      await tester.tap(find.text('Open'));
+      await tester.pumpAndSettle();
+
+      await tester.enterText(find.byType(TextField).first, 'ja! Skyr');
+      await tester.enterText(find.byType(TextField).at(1), '1,49');
+      await tester.enterText(find.byType(TextField).at(2), '11');
+      await tester.enterText(find.byType(TextField).at(3), '61');
+      await tester.enterText(find.byType(TextField).at(4), '500');
+      await tester.tap(find.text('Add'));
+      await tester.pumpAndSettle();
+
+      expect(savedItem, isNotNull);
+      expect(savedItem!.price, equals(1.49));
+      expect(savedItem!.protein100g, equals(11));
+      expect(savedItem!.kcal100g, equals(61));
+      expect(savedItem!.grams, equals(500));
     });
   });
 }
