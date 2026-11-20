@@ -21,8 +21,10 @@ class NutritionLabelParser {
     RegExp(r'\bkcal\b'),
     ..._prefixPatterns(['energ', 'brennwert']),
   ];
+  // 'eiwei' also matches OCR misreads of Eiweiß (EiweifS, EiweiB): the English
+  // model has no ß in its alphabet.
   static final List<RegExp> _proteinPatterns = _prefixPatterns(
-      ['protein', 'proteina', 'proteiini', 'eiweiss', 'eiwit', 'bialko']);
+      ['protein', 'proteina', 'proteiini', 'eiwei', 'eiwit', 'bialko']);
   static final List<RegExp> _saturatesPatterns = _prefixPatterns(
       ['satur', 'gesattig', 'gesaettig', 'verzadig', 'matt', 'mettet', 'tyydyt', 'nasyc']);
   static final List<RegExp> _sugarsPatterns = _prefixPatterns([
@@ -96,18 +98,15 @@ class NutritionLabelParser {
 
   static NutritionFacts parse(String rawText) {
     final lines = _normalisedLines(rawText);
-    final claimedLines = <int>{};
     return NutritionFacts(
-      kcal100g: _parseRow(lines, claimedLines, _energyPatterns,
-          extractValue: _energyValue),
-      protein100g: _parseRow(lines, claimedLines, _proteinPatterns),
-      saturates100g: _parseRow(lines, claimedLines, _saturatesPatterns),
-      sugars100g: _parseRow(lines, claimedLines, _sugarsPatterns),
-      salt100g: _parseRow(lines, claimedLines, _saltPatterns),
-      fibre100g: _parseRow(lines, claimedLines, _fibrePatterns),
-      carbohydrates100g:
-          _parseRow(lines, claimedLines, _carbohydratesPatterns),
-      fat100g: _parseRow(lines, claimedLines, _fatPatterns),
+      kcal100g: _parseRow(lines, _energyPatterns, extractValue: _energyValue),
+      protein100g: _parseRow(lines, _proteinPatterns),
+      saturates100g: _parseRow(lines, _saturatesPatterns),
+      sugars100g: _parseRow(lines, _sugarsPatterns),
+      salt100g: _parseRow(lines, _saltPatterns),
+      fibre100g: _parseRow(lines, _fibrePatterns),
+      carbohydrates100g: _parseRow(lines, _carbohydratesPatterns),
+      fat100g: _parseRow(lines, _fatPatterns),
     );
   }
 
@@ -149,25 +148,22 @@ class NutritionLabelParser {
     return value.toStringAsFixed(1).replaceAll('.', ',');
   }
 
+  /// Tesseract occasionally merges table rows into one line, so several
+  /// fields may share a line and each reads the first number after its own
+  /// keyword instead of claiming the line for itself.
   static double? _parseRow(
     List<String> lines,
-    Set<int> claimedLines,
     List<RegExp> patterns, {
     double? Function(String line)? extractValue,
   }) {
     for (var i = 0; i < lines.length; i++) {
-      if (claimedLines.contains(i)) continue;
-      if (!_matchesAny(lines[i], patterns)) continue;
-      final value = (extractValue ?? _firstNumberOnLine)(lines[i]);
-      if (value != null) {
-        claimedLines.add(i);
-        return value;
-      }
+      final match = _firstPatternMatch(lines[i], patterns);
+      if (match == null) continue;
+      final value =
+          extractValue?.call(lines[i]) ?? _valueAfterMatch(lines[i], match);
+      if (value != null) return value;
       final followerValue = _valueOnFollowingLine(lines, i);
-      if (followerValue != null) {
-        claimedLines..add(i)..add(i + 1);
-        return followerValue;
-      }
+      if (followerValue != null) return followerValue;
     }
     return null;
   }
@@ -196,6 +192,21 @@ class NutritionLabelParser {
 
   static bool _matchesAny(String line, List<RegExp> patterns) =>
       patterns.any((pattern) => pattern.hasMatch(line));
+
+  static RegExpMatch? _firstPatternMatch(String line, List<RegExp> patterns) {
+    for (final pattern in patterns) {
+      final match = pattern.firstMatch(line);
+      if (match != null) return match;
+    }
+    return null;
+  }
+
+  static double? _valueAfterMatch(String line, RegExpMatch match) {
+    final afterMatch = _numberPattern.firstMatch(line.substring(match.end));
+    return afterMatch != null
+        ? parseEuDouble(afterMatch.group(0)!)
+        : _firstNumberOnLine(line);
+  }
 
   static int? _gramsFromNetWeightLine(List<String> lines) {
     for (final line in lines) {
