@@ -47,3 +47,10 @@ Build and debug in Android Studio or
 use the command line:
 ```bash
 flutter run
+```
+
+## Label Scanning
+
+The scan button on the food list replaces manual entry: photograph the nutrition table (EU labels in any language), confirm the recognised protein and kcal per 100 g, optionally capture the package front to read the net weight, then verify and save. Manual entry stays available from the scan dialog as a fallback.
+
+Recognition runs fully offline with the FOSS [Tesseract](https://github.com/tesseract-ocr/tesseract) engine (Apache-2.0, bundled `eng.traineddata` from [tessdata_fast](https://github.com/tesseract-ocr/tessdata_fast)) — no Google Play Services, so F-Droid builds stay clean. The English model already reads digits and Latin letters, and the parser folds accents, so row names are recognised across EU languages with comma or dot decimals.
