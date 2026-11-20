@@ -36,10 +36,10 @@ abstract class LabelTextRecognizer {
 }
 
 /// Fully offline FOSS recognition (Apache-2.0 Tesseract, no Play Services).
-/// The bundled English model already covers digits and Latin letters, so the
-/// accent-folding parser reads EU labels in all supported languages.
+/// The bundled English and Bulgarian models cover Latin and Cyrillic, and the
+/// parser folds both scripts onto the same Latin row stems.
 class TesseractLabelRecognizer implements LabelTextRecognizer {
-  static const String _language = 'eng';
+  static const String _language = 'bul+eng';
 
   const TesseractLabelRecognizer();
 

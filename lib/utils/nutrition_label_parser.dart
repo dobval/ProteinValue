@@ -6,12 +6,14 @@ class NutritionLabelParser {
   static const int _maxPlausibleNetGrams = 50000;
 
   static final RegExp _numberPattern = RegExp(r'\d+(?:[.,]\d+)*');
-  static final RegExp _kcalValuePattern = RegExp(r'(\d+(?:[.,]\d+)*)\s*kcal');
-  static final RegExp _kjValuePattern = RegExp(r'(\d+(?:[.,]\d+)*)\s*kj');
+  static final RegExp _kcalValuePattern =
+      RegExp(r'(\d+(?:[.,]\d+)*)\s*(?:kcal|kkal)');
+  static final RegExp _kjValuePattern =
+      RegExp(r'(\d+(?:[.,]\d+)*)\s*(?:kdzh|kj)');
   static final RegExp _netMassPattern =
-      RegExp(r'(\d+(?:[.,]\d+)*)\s*(kg|g|l|ml)\b');
+      RegExp(r'(\d+(?:[.,]\d+)*)\s*(kg|gr|g|l|ml)\b');
   static final RegExp _bareMassPattern =
-      RegExp(r'^(?:e\s*)?(\d+(?:[.,]\d+)?)\s*(kg|g|l|ml)\s*(?:e)?$');
+      RegExp(r'^(?:e\s*)?(\d+(?:[.,]\d+)?)\s*(kg|gr|g|l|ml)\s*(?:e)?$');
   static final RegExp _leadingNumberPattern = RegExp(r'^\d');
   static final RegExp _whitespacePattern = RegExp(r'\s+');
   static final RegExp _groupedThousandsPattern =
@@ -24,9 +26,9 @@ class NutritionLabelParser {
   // 'eiwei' also matches OCR misreads of Eiweiß (EiweifS, EiweiB): the English
   // model has no ß in its alphabet.
   static final List<RegExp> _proteinPatterns = _prefixPatterns(
-      ['protein', 'proteina', 'proteiini', 'eiwei', 'eiwit', 'bialko']);
+      ['protein', 'proteina', 'proteiini', 'eiwei', 'eiwit', 'bialko', 'belta']);
   static final List<RegExp> _saturatesPatterns = _prefixPatterns(
-      ['satur', 'gesattig', 'gesaettig', 'verzadig', 'matt', 'mettet', 'tyydyt', 'nasyc']);
+      ['satur', 'gesattig', 'gesaettig', 'verzadig', 'matt', 'mettet', 'tyydyt', 'nasyc', 'nasit']);
   static final List<RegExp> _sugarsPatterns = _prefixPatterns([
     'sugar',
     'zucker',
@@ -40,13 +42,14 @@ class NutritionLabelParser {
     'sokeri',
     'cukr',
     'cukie',
+    'zahar',
   ]);
   static final List<RegExp> _saltPatterns = [
     ..._prefixPatterns(['salt', 'salz', 'zout', 'suola']),
     ..._wordPatterns(['sel', 'sale', 'sal', 'sol']),
   ];
   static final List<RegExp> _fibrePatterns = _prefixPatterns(
-      ['fibr', 'fiber', 'ballast', 'vezel', 'kuitu', 'blonnik']);
+      ['fibr', 'fiber', 'ballast', 'vezel', 'kuitu', 'blonnik', 'vlaknin']);
   static final List<RegExp> _carbohydratesPatterns = _prefixPatterns([
     'carbohydrate',
     'kohlenhyd',
@@ -59,6 +62,7 @@ class NutritionLabelParser {
     'karbohydrat',
     'hiilihyd',
     'weglowodan',
+    'vaglehid',
   ]);
   static final List<RegExp> _fatPatterns = _prefixPatterns([
     'fat',
@@ -71,6 +75,7 @@ class NutritionLabelParser {
     'gordura',
     'rasva',
     'tluszcz',
+    'maznin',
   ]);
   static final List<RegExp> _netWeightPatterns = _prefixPatterns([
     'netto',
@@ -82,6 +87,7 @@ class NutritionLabelParser {
     'peso liquido',
     'contenido neto',
     'masa netto',
+    'netno',
   ]);
   static const List<String> _portionMarkers = [
     'per',
@@ -268,6 +274,15 @@ class NutritionLabelParser {
       'ś': 's',
       'ź': 'z', 'ż': 'z',
       'æ': 'ae',
+      // Cyrillic: the eng+bul models can emit either script for lookalike
+      // glyphs, so everything folds onto the Latin stems.
+      'а': 'a', 'б': 'b', 'в': 'v', 'г': 'g', 'д': 'd', 'е': 'e',
+      'ж': 'zh', 'з': 'z', 'и': 'i', 'й': 'y', 'к': 'k', 'л': 'l',
+      'м': 'm', 'н': 'n', 'о': 'o', 'п': 'p', 'р': 'r', 'с': 's',
+      'т': 't', 'у': 'u', 'ф': 'f', 'х': 'h', 'ц': 'ts', 'ч': 'ch',
+      'ш': 'sh', 'щ': 'sht', 'ъ': 'a', 'ы': 'y', 'ь': '', 'э': 'e',
+      'ю': 'yu', 'я': 'ya', 'ё': 'e', 'ў': 'u', 'ї': 'yi', 'є': 'e',
+      'ґ': 'g', 'ј': 'j', 'љ': 'lj', 'њ': 'nj', 'ќ': 'kj', 'џ': 'dz',
     };
     var folded = line;
     foldMap.forEach((accent, ascii) => folded = folded.replaceAll(accent, ascii));
