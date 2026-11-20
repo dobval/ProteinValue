@@ -32,7 +32,9 @@ dependencies:
   path_provider: ^2.1.5
   share_plus: ^10.1.4
   file_selector: ^1.0.3
-  tesseract_ocr: ^0.6.0
+  # Pinned: TesseractLabelRecognizer drives the plugin's `extractHocr`
+  # channel method directly to keep the word boxes.
+  tesseract_ocr: 0.6.0
   image_picker: ">=1.1.2 <2.0.0"
 
 dev_dependencies:
