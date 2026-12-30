@@ -140,15 +140,55 @@ class DBController {
       "JOIN settings s ON r.sanitized_name = s.value "
       "WHERE s.key = '${FoodItem.kActiveRegionKey}'",
     );
-    if (result.isEmpty) {
-      return Region(
-          displayName: FoodItem.kDefaultRegionDisplay,
-          sanitizedName: FoodItem.kDefaultRegionSanitized);
+    if (result.isNotEmpty) {
+      final region = Region(
+        displayName: result.first['display_name'] as String,
+        sanitizedName: result.first['sanitized_name'] as String,
+      );
+      if (await _regionTableExists(db, region.sanitizedName)) {
+        return region;
+      }
+      // The stored region's food table is gone; repair below.
     }
-    return Region(
-      displayName: result.first['display_name'] as String,
-      sanitizedName: result.first['sanitized_name'] as String,
+    // The stored active region is missing or unusable (e.g. it was deleted).
+    // Fall back to the first remaining region in the app's existing ordering
+    // whose food table still exists, and repair the stored setting so every
+    // later resolution succeeds.
+    final regions = await getAllRegions();
+    for (final region in regions) {
+      if (await _regionTableExists(db, region.sanitizedName)) {
+        await setActiveRegion(region.sanitizedName);
+        return region;
+      }
+    }
+    // No usable region remains (only possible through external tampering):
+    // recreate the default region so the app stays usable.
+    await db.execute(
+      'CREATE TABLE IF NOT EXISTS ${_foodTableName(FoodItem.kDefaultRegionSanitized)}('
+      '${FoodItem.kColName} TEXT PRIMARY KEY,'
+      '${FoodItem.kColPrice} DOUBLE,'
+      '${FoodItem.kColProtein} INT,'
+      '${FoodItem.kColKcal} INT,'
+      '${FoodItem.kColGrams} INT)',
     );
+    await db.insert('regions', {
+      'display_name': FoodItem.kDefaultRegionDisplay,
+      'sanitized_name': FoodItem.kDefaultRegionSanitized,
+      'created_at': DateTime.now().toIso8601String(),
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
+    await setActiveRegion(FoodItem.kDefaultRegionSanitized);
+    return Region(
+        displayName: FoodItem.kDefaultRegionDisplay,
+        sanitizedName: FoodItem.kDefaultRegionSanitized);
+  }
+
+  Future<bool> _regionTableExists(
+      DatabaseExecutor db, String sanitizedName) async {
+    final tables = await db.rawQuery(
+      "SELECT name FROM sqlite_master WHERE type='table' AND name=?",
+      [_foodTableName(sanitizedName)],
+    );
+    return tables.isNotEmpty;
   }
 
   Future<void> setActiveRegion(String sanitizedName) async {
@@ -233,25 +273,40 @@ class DBController {
     return Sqflite.firstIntValue(result) ?? 0;
   }
 
+  /// Drops the given region and, when it was the active one, switches the
+  /// active region to the first remaining region in the app's existing
+  /// ordering ([created_at] ASC) — atomically, so the stored active region
+  /// can never point at a deleted region.
   Future<void> deleteRegion(String sanitizedName) async {
     final db = await database;
     final regions = await getAllRegions();
     if (regions.length <= 1) {
       throw ArgumentError('Cannot delete the last region');
     }
-    await db.execute('DROP TABLE ${_foodTableName(sanitizedName)}');
-    await db.delete(
-      'regions',
-      where: 'sanitized_name = ?',
-      whereArgs: [sanitizedName],
-    );
+    // Resolve the active region BEFORE deleting anything: afterwards the
+    // deleted region can no longer be resolved.
     final active = await getActiveRegion();
-    if (active.sanitizedName == sanitizedName) {
-      final remaining = await getAllRegions();
-      if (remaining.isNotEmpty) {
-        await setActiveRegion(remaining.first.sanitizedName);
+    final bool deletingActive = active.sanitizedName == sanitizedName;
+    await db.transaction((txn) async {
+      await txn.execute('DROP TABLE ${_foodTableName(sanitizedName)}');
+      await txn.delete(
+        'regions',
+        where: 'sanitized_name = ?',
+        whereArgs: [sanitizedName],
+      );
+      if (deletingActive) {
+        final List<Map> remaining =
+            await txn.query('regions', orderBy: 'created_at ASC');
+        if (remaining.isNotEmpty) {
+          await txn.update(
+            'settings',
+            {'value': remaining.first['sanitized_name'] as String},
+            where: 'key = ?',
+            whereArgs: [FoodItem.kActiveRegionKey],
+          );
+        }
       }
-    }
+    });
   }
 
   Future<List<FoodItem>> fetchFoodItems({String? regionSanitized}) async {

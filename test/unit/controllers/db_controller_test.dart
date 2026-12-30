@@ -295,4 +295,114 @@ void main() {
       expect(items.map((i) => i.name), ['Skyr']);
     });
   });
+
+  group('DBController.deleteRegion regression', () {
+    test(
+        'tester sequence: deleting the active region keeps the app fully usable',
+        () async {
+      // 1. Select the default region, then create and select Berlin.
+      await addFood('Quark');
+      await controller.createRegion('Berlin');
+      await controller.setActiveRegion('berlin');
+      await controller.addFoodItem(FoodItem.create(
+        name: 'Berliner Currywurst',
+        price: 3.50,
+        protein100g: 12,
+        kcal100g: 250,
+        grams: 150,
+      ));
+
+      // 2. Delete the default region while Berlin is active.
+      await controller.deleteRegion('defaultregion');
+
+      // 3. Create Paris (the app activates it on creation), then delete it.
+      await controller.createRegion('Paris');
+      await controller.setActiveRegion('paris');
+      await controller.deleteRegion('paris');
+
+      // No "no such table" error; active resolution lands on Berlin.
+      final active = await controller.getActiveRegion();
+      expect(active.sanitizedName, equals('berlin'));
+      final regions = await controller.getAllRegions();
+      expect(regions.map((r) => r.sanitizedName), equals(['berlin']));
+      final foods = await controller.fetchFoodItems();
+      expect(foods.map((f) => f.name), contains('Berliner Currywurst'));
+
+      // Correct after restart.
+      await controller.closeForTest();
+      final activeAfterRestart = await controller.getActiveRegion();
+      expect(activeAfterRestart.sanitizedName, equals('berlin'));
+      final foodsAfterRestart = await controller.fetchFoodItems();
+      expect(foodsAfterRestart.map((f) => f.name),
+          contains('Berliner Currywurst'));
+    });
+
+    test(
+        'deleting a non-active region leaves the active region and data untouched',
+        () async {
+      await controller.createRegion('Berlin');
+      await controller.setActiveRegion('berlin');
+      await controller.addFoodItem(FoodItem.create(
+        name: 'Berliner Currywurst',
+        price: 3.50,
+        protein100g: 12,
+        kcal100g: 250,
+        grams: 150,
+      ));
+      await controller.createRegion('Paris');
+
+      await controller.deleteRegion('paris');
+
+      final active = await controller.getActiveRegion();
+      expect(active.sanitizedName, equals('berlin'));
+      final foods = await controller.fetchFoodItems();
+      expect(foods.map((f) => f.name), contains('Berliner Currywurst'));
+      final regions = await controller.getAllRegions();
+      expect(regions.map((r) => r.sanitizedName), contains('berlin'));
+    });
+
+    test('getActiveRegion repairs a dangling active region setting',
+        () async {
+      await controller.createRegion('Berlin');
+      // Simulate a settings row pointing at a region that no longer exists.
+      await controller.setActiveRegion('vanished');
+
+      final active = await controller.getActiveRegion();
+      expect(
+        ['defaultregion', 'berlin'],
+        contains(active.sanitizedName),
+      );
+      // The fallback region must be usable and the repair must persist.
+      final foods = await controller.fetchFoodItems();
+      expect(foods, isA<List<FoodItem>>());
+      final activeAgain = await controller.getActiveRegion();
+      expect(activeAgain.sanitizedName, equals(active.sanitizedName));
+    });
+
+    test(
+        'getActiveRegion never resolves to the deleted default region after restart',
+        () async {
+      await controller.createRegion('Berlin');
+      await controller.setActiveRegion('berlin');
+      await controller.deleteRegion('defaultregion');
+      // Dangling setting left behind by an older app version.
+      await controller.setActiveRegion('paris');
+
+      await controller.closeForTest();
+
+      final active = await controller.getActiveRegion();
+      expect(active.sanitizedName, equals('berlin'));
+      final foods = await controller.fetchFoodItems();
+      expect(foods, isA<List<FoodItem>>());
+    });
+
+    test('cannot delete the last region', () async {
+      expect(
+        () => controller.deleteRegion('defaultregion'),
+        throwsArgumentError,
+      );
+      final regions = await controller.getAllRegions();
+      expect(regions.map((r) => r.sanitizedName), contains('defaultregion'));
+    });
+  });
 }
