@@ -420,7 +420,11 @@ class _AppHomePageState extends State<AppHomePage> {
         return FoodDialog(
           initialItem: item,
           onSave: (updatedItem) async {
-            await _controller.modifyFoodItem(updatedItem);
+            await _controller.modifyFoodItem(
+              updatedItem,
+              oldName: item.name,
+              regionSanitized: _activeRegion?.sanitizedName,
+            );
           },
         );
       },

@@ -1,13 +1,48 @@
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:proteinvalue/controllers/db_controller.dart';
 import 'package:proteinvalue/models/food_item.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 void main() {
   late DBController controller;
+  late Directory dbDir;
 
-  setUp(() {
-    controller = DBController();
+  setUpAll(() {
+    sqfliteFfiInit();
+    databaseFactory = databaseFactoryFfi;
   });
+
+  setUp(() async {
+    controller = DBController();
+    dbDir = await Directory.systemTemp.createTemp('proteinvalue_db_test');
+    await databaseFactory.setDatabasesPath(dbDir.path);
+    await controller.closeForTest();
+  });
+
+  tearDown(() async {
+    await controller.closeForTest();
+    if (dbDir.existsSync()) {
+      dbDir.deleteSync(recursive: true);
+    }
+  });
+
+  Future<FoodItem> addFood(String name,
+      {double price = 1.0,
+      int protein100g = 10,
+      int kcal100g = 100,
+      int grams = 100}) async {
+    final item = FoodItem.create(
+      name: name,
+      price: price,
+      protein100g: protein100g,
+      kcal100g: kcal100g,
+      grams: grams,
+    );
+    await controller.addFoodItem(item);
+    return item;
+  }
 
   group('DBController.sanitizeRegionName', () {
     test('trims whitespace from input', () {
@@ -127,6 +162,137 @@ void main() {
       final sql =
           food.toInsertSQL('test_table', (s) => s.replaceAll("'", "''"));
       expect(sql, contains("John''s ''Best'' Food"));
+    });
+  });
+
+  group('DBController.modifyFoodItem rename regression', () {
+    test(
+        'renaming to a new name updates the name and keeps price and values',
+        () async {
+      final skyr = await addFood('Skyr',
+          price: 1.29, protein100g: 11, kcal100g: 63, grams: 500);
+
+      await controller.modifyFoodItem(
+        FoodItem.create(
+          name: 'Skyr Natural',
+          price: skyr.price,
+          protein100g: skyr.protein100g,
+          kcal100g: skyr.kcal100g,
+          grams: skyr.grams,
+        ),
+        oldName: skyr.name,
+      );
+
+      final items = await controller.fetchFoodItems();
+      expect(items, hasLength(1));
+      expect(items.single.name, equals('Skyr Natural'));
+      expect(items.single.price, equals(1.29));
+      expect(items.single.protein100g, equals(11));
+      expect(items.single.kcal100g, equals(63));
+      expect(items.single.grams, equals(500));
+    });
+
+    test(
+        'renaming to an existing name is rejected and leaves the other item unchanged',
+        () async {
+      final skyr = await addFood('Skyr',
+          price: 1.29, protein100g: 11, kcal100g: 63, grams: 500);
+      final tofu = await addFood('Tofu',
+          price: 2.49, protein100g: 8, kcal100g: 76, grams: 200);
+
+      expect(
+        () => controller.modifyFoodItem(
+          FoodItem.create(
+            name: 'Tofu',
+            price: skyr.price,
+            protein100g: skyr.protein100g,
+            kcal100g: skyr.kcal100g,
+            grams: skyr.grams,
+          ),
+          oldName: skyr.name,
+        ),
+        throwsArgumentError,
+      );
+
+      final items = await controller.fetchFoodItems();
+      expect(items, hasLength(2));
+      final tofuAfter = items.firstWhere((i) => i.name == 'Tofu');
+      expect(tofuAfter.price, equals(tofu.price));
+      expect(tofuAfter.protein100g, equals(tofu.protein100g));
+      expect(tofuAfter.kcal100g, equals(tofu.kcal100g));
+      expect(tofuAfter.grams, equals(tofu.grams));
+      final skyrAfter = items.firstWhere((i) => i.name == 'Skyr');
+      expect(skyrAfter.price, equals(skyr.price));
+    });
+
+    test('renaming persists across a database reopen', () async {
+      final skyr = await addFood('Skyr',
+          price: 1.29, protein100g: 11, kcal100g: 63, grams: 500);
+      await controller.modifyFoodItem(
+        FoodItem.create(
+          name: 'Skyr Natural',
+          price: skyr.price,
+          protein100g: skyr.protein100g,
+          kcal100g: skyr.kcal100g,
+          grams: skyr.grams,
+        ),
+        oldName: skyr.name,
+      );
+
+      // Simulate an app restart: drop the cached database handle.
+      await controller.closeForTest();
+
+      final items = await controller.fetchFoodItems();
+      expect(items.map((i) => i.name), contains('Skyr Natural'));
+      expect(items.map((i) => i.name), isNot(contains('Skyr')));
+      final renamed = items.single;
+      expect(renamed.price, equals(1.29));
+      expect(renamed.protein100g, equals(11));
+      expect(renamed.kcal100g, equals(63));
+      expect(renamed.grams, equals(500));
+    });
+
+    test('editing without renaming keeps a single row', () async {
+      final skyr = await addFood('Skyr',
+          price: 1.29, protein100g: 11, kcal100g: 63, grams: 500);
+
+      await controller.modifyFoodItem(
+        FoodItem.create(
+          name: skyr.name,
+          price: 1.49,
+          protein100g: skyr.protein100g,
+          kcal100g: skyr.kcal100g,
+          grams: skyr.grams,
+        ),
+        oldName: skyr.name,
+      );
+
+      final items = await controller.fetchFoodItems();
+      expect(items, hasLength(1));
+      expect(items.single.price, equals(1.49));
+    });
+
+    test('updating a missing item is reported instead of silently ignored',
+        () async {
+      await addFood('Skyr',
+          price: 1.29, protein100g: 11, kcal100g: 63, grams: 500);
+
+      expect(
+        () => controller.modifyFoodItem(
+          FoodItem.create(
+            name: 'Ghost',
+            price: 1.0,
+            protein100g: 10,
+            kcal100g: 100,
+            grams: 100,
+          ),
+          oldName: 'Ghost',
+        ),
+        throwsArgumentError,
+      );
+
+      final items = await controller.fetchFoodItems();
+      expect(items.map((i) => i.name), ['Skyr']);
     });
   });
 }

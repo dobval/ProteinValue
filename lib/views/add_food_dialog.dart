@@ -151,6 +151,14 @@ class _FoodDialogState extends State<FoodDialog> {
       if (!mounted) return;
       Navigator.of(context).pop();
       Navigator.of(context).pop(true);
+    } on ArgumentError catch (e) {
+      // Invalid input or rejected edit (e.g. duplicate name): keep the
+      // dialog open and show the plain message, like validation errors.
+      if (!mounted) return;
+      Navigator.of(context).pop();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e.message.toString())),
+      );
     } catch (e) {
       if (!mounted) return;
       Navigator.of(context).pop();

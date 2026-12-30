@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:path_provider/path_provider.dart';
 import 'package:sqflite/sqflite.dart';
 import 'package:path/path.dart' as p;
@@ -24,6 +25,17 @@ class DBController {
     if (_database != null) return _database!;
     _database = await _initDB();
     return _database!;
+  }
+
+  /// Closes and forgets the cached database so the next [database] access
+  /// reopens it from disk, as it would after an app restart.
+  @visibleForTesting
+  Future<void> closeForTest() async {
+    final db = _database;
+    _database = null;
+    if (db != null) {
+      await db.close();
+    }
   }
 
   Future<Database> _initDB() async {
@@ -287,8 +299,17 @@ class DBController {
     );
   }
 
+  /// Updates an existing food item.
+  ///
+  /// The row is identified by [oldName] — the item's name *before* the edit —
+  /// because [FoodItem.kColName] is the table's primary key and the edit may
+  /// rename the item. Renaming ([oldName] != [foodItem.name]) happens in a
+  /// single transaction and is rejected when a food item with the new name
+  /// already exists in the region, so the existing item is never overwritten.
+  /// Editing without a rename ([oldName] null or unchanged) updates the row
+  /// by its name as before.
   Future<void> modifyFoodItem(FoodItem foodItem,
-      {String? regionSanitized}) async {
+      {String? regionSanitized, String? oldName}) async {
     final db = await database;
     String table;
     if (regionSanitized != null) {
@@ -297,12 +318,30 @@ class DBController {
       final active = await getActiveRegion();
       table = _foodTableName(active.sanitizedName);
     }
-    await db.update(
-      table,
-      foodItem.toMap(),
-      where: '${FoodItem.kColName} = ?',
-      whereArgs: [foodItem.name],
-    );
+    final String currentName = oldName ?? foodItem.name;
+    await db.transaction((txn) async {
+      if (foodItem.name != currentName) {
+        final List<Map> clash = await txn.query(
+          table,
+          columns: [FoodItem.kColName],
+          where: '${FoodItem.kColName} = ?',
+          whereArgs: [foodItem.name],
+        );
+        if (clash.isNotEmpty) {
+          throw ArgumentError(
+              'A food item named "${foodItem.name}" already exists');
+        }
+      }
+      final int updated = await txn.update(
+        table,
+        foodItem.toMap(),
+        where: '${FoodItem.kColName} = ?',
+        whereArgs: [currentName],
+      );
+      if (updated == 0) {
+        throw ArgumentError('Food item "$currentName" not found');
+      }
+    });
   }
 
   Future<String> exportRegionSQL(String sanitizedName) async {
