@@ -1,0 +1,3 @@
+New: offline label scanner — read protein, kcal and grams from a photo of the nutrition label.
+Fixed: renaming a food item no longer loses data or overwrites other items.
+Fixed: deleting the active region no longer breaks the food list and region menu.
