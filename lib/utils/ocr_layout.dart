@@ -48,6 +48,17 @@ class OcrLayout {
   static const List<String> _massUnits = ['g', 'gr', 'ml', 'г', 'гр', 'мл'];
   static const int _markerLookback = 2;
 
+  static final RegExp _hocrPagePattern = RegExp(
+    r"class='ocr_page'[^>]*bbox 0 0 (\d+) (\d+)",
+  );
+
+  /// Size of the image the word boxes refer to, or null if hOCR omits it.
+  static (int, int)? parseHocrPageSize(String hocr) {
+    final match = _hocrPagePattern.firstMatch(hocr);
+    if (match == null) return null;
+    return (int.parse(match.group(1)!), int.parse(match.group(2)!));
+  }
+
   static List<OcrWord> parseHocrWords(String hocr) {
     final words = <OcrWord>[];
     for (final match in _hocrWordPattern.allMatches(hocr)) {

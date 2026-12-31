@@ -107,14 +107,21 @@ class NutritionLabelParser {
     final lines = _normalisedLines(rawText);
     return NutritionFacts(
       kcal100g: _parseRow(lines, _energyPatterns, extractValue: _energyValue),
-      protein100g: _parseRow(lines, _proteinPatterns),
-      saturates100g: _parseRow(lines, _saturatesPatterns),
-      sugars100g: _parseRow(lines, _sugarsPatterns),
-      salt100g: _parseRow(lines, _saltPatterns),
-      fibre100g: _parseRow(lines, _fibrePatterns),
-      carbohydrates100g: _parseRow(lines, _carbohydratesPatterns),
-      fat100g: _parseRow(lines, _fatPatterns),
+      protein100g: _parseGrams(lines, _proteinPatterns),
+      saturates100g: _parseGrams(lines, _saturatesPatterns),
+      sugars100g: _parseGrams(lines, _sugarsPatterns),
+      salt100g: _parseGrams(lines, _saltPatterns),
+      fibre100g: _parseGrams(lines, _fibrePatterns),
+      carbohydrates100g: _parseGrams(lines, _carbohydratesPatterns),
+      fat100g: _parseGrams(lines, _fatPatterns),
     );
+  }
+
+  /// A nutrient cannot weigh more than the 100 g it is part of, so a larger
+  /// number is a misread and is reported as not found.
+  static double? _parseGrams(List<String> lines, List<RegExp> patterns) {
+    final value = _parseRow(lines, patterns);
+    return value == null || value > 100 ? null : value;
   }
 
   /// Column-layout labels arrive as rows reconstructed from word boxes;
