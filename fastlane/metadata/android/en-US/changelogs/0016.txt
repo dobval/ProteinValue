@@ -1,0 +1,1 @@
+Fixed: the label scanner no longer reads the unit "g" as part of the protein value.
