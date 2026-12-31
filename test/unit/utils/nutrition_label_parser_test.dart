@@ -9,6 +9,12 @@ OcrWord word(String text, int left, int top) =>
     OcrWord(text, left, top, left + text.length * 15, top + 30);
 
 void main() {
+  test('reports more than 100 g per 100 g as not found', () {
+    final facts = NutritionLabelParser.parse('Energy 370 kcal\nProtein 1759');
+    expect(facts.protein100g, isNull);
+    expect(facts.kcal100g, equals(370.0));
+  });
+
   group('NutritionLabelParser.parse() German labels', () {
     test('parses German skyr label per 100 g', () {
       const rawText = '''

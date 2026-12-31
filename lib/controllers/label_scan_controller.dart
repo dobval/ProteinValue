@@ -1,3 +1,6 @@
+import 'dart:io';
+import 'dart:ui' as ui;
+
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:tesseract_ocr/ocr_engine_config.dart';
@@ -6,6 +9,7 @@ import 'package:tesseract_ocr/tesseract_ocr.dart';
 import '../models/label_scan_result.dart';
 import '../utils/nutrition_label_parser.dart';
 import '../utils/ocr_layout.dart';
+import '../utils/unit_glyph_repair.dart';
 
 /// What a recognizer hands back for one label photo.
 class LabelScanText {
@@ -84,8 +88,34 @@ class TesseractLabelRecognizer implements LabelTextRecognizer {
       'language': _language,
       'engine': 'tesseract',
     });
-    final rows = OcrLayout.groupRows(OcrLayout.parseHocrWords(hocr ?? ''));
+    final words = await _repairUnits(imagePath, hocr ?? '');
+    final rows = OcrLayout.groupRows(words);
     return LabelScanText(OcrLayout.rowsToText(rows), rows: rows);
+  }
+
+  /// Best effort: if the photo cannot be decoded here, or decodes to another
+  /// size than Tesseract saw, the words are used as recognised.
+  Future<List<OcrWord>> _repairUnits(String imagePath, String hocr) async {
+    final words = OcrLayout.parseHocrWords(hocr);
+    try {
+      final codec = await ui.instantiateImageCodec(
+        await File(imagePath).readAsBytes(),
+      );
+      final image = (await codec.getNextFrame()).image;
+      final data = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
+      final size = (image.width, image.height);
+      image.dispose();
+      codec.dispose();
+      if (data == null || size != OcrLayout.parseHocrPageSize(hocr)) {
+        return words;
+      }
+      return UnitGlyphRepair.apply(
+        words,
+        RgbaImage(data.buffer.asUint8List(), size.$1, size.$2),
+      );
+    } on Exception {
+      return words;
+    }
   }
 
   Future<String> _plainText(String imagePath) => TesseractOcr.extractText(
